@@ -137,7 +137,7 @@
 <footer id="foot" style="display:none"></footer>
 
 <script>
-const BUILD_TAG = 'v18 · 2026-12-02';
+const BUILD_TAG = 'v20 · 2026-12-03';
 /* ============================================================
    题库数据（由 build_app.py 注入）
    结构: {meta:{papers:[...], built:"..."},
@@ -934,8 +934,14 @@ function renderSetting(){
     <div class="card">
       <div class="muted">数据</div>
       <div style="margin-top:8px">已答题目：<b>${s.total}</b>　正确率：<b>${s.rate}%</b>　错题：<b>${s.wrong}</b></div>
-      <button class="btn ghost" id="expAll">导出全部记录（JSON）</button>
+      <button class="btn ghost" id="expAll">⬇ 导出全部记录（JSON）</button>
+      <button class="btn ghost" id="impAll">⬆ 导入记录（选择 JSON 文件）</button>
+      <input type="file" id="impFile" accept=".json,application/json" style="display:none">
       <button class="btn gray" id="reset">清空所有记录</button>
+      <div class="muted" style="margin-top:10px;font-size:13px;line-height:1.7">
+        · 换手机 / 换浏览器 / 从网页版迁到离线版：先「导出」，再把 JSON 文件发到新设备，点「导入」即可。<br>
+        · 导入是<b>合并</b>：不会覆盖你已有的记录，同一题以较新的答题结果为准。
+      </div>
     </div>
     <div class="card">
       <div class="muted">手机上怎么用（完全离线）</div>
@@ -956,8 +962,51 @@ function renderSetting(){
       </div>
     </div>`;
   $("#expAll").onclick = ()=>{
-    const blob = new Blob([JSON.stringify({answers:state.answers, wrong:state.wrong}, null, 2)], {type:"application/json"});
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "刷题记录.json"; a.click();
+    const payload = {
+      app: "yaozong-quiz", v: 1, exportedAt: new Date().toISOString(),
+      data: {
+        answers: state.answers || {}, wrong: state.wrong || [], notes: state.notes || {},
+        oans: state.oans || {}, oedits: state.oedits || {},
+        filter: state.filter, qn: state.qn
+      }
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "刷题记录_" + new Date().toISOString().slice(0,10) + ".json";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  };
+  $("#impAll").onclick = ()=> $("#impFile").click();
+  $("#impFile").onchange = (ev)=>{
+    const f = ev.target.files && ev.target.files[0];
+    if(!f) return;
+    const rd = new FileReader();
+    rd.onload = ()=>{
+      try{
+        const raw = JSON.parse(rd.result);
+        const d = raw.data || raw;              // 兼容旧格式（直接 answers/wrong）
+        let na = 0, nw = 0, nn = 0;
+        state.answers = state.answers || {};
+        if(d.answers && typeof d.answers === "object"){
+          for(const k in d.answers){ if(d.answers[k]){ state.answers[k] = d.answers[k]; na++; } }
+        }
+        state.wrong = state.wrong || [];
+        if(Array.isArray(d.wrong)){
+          d.wrong.forEach(id=>{ if(id && state.wrong.indexOf(id) < 0){ state.wrong.push(id); nw++; } });
+        }
+        state.notes = state.notes || {};
+        if(d.notes && typeof d.notes === "object"){
+          for(const k in d.notes){ if(d.notes[k]){ state.notes[k] = d.notes[k]; nn++; } }
+        }
+        if(d.oans) state.oans = Object.assign(state.oans || {}, d.oans);
+        if(d.oedits) state.oedits = Object.assign(state.oedits || {}, d.oedits);
+        save();
+        alert("导入成功 ✅\n合并答题记录 " + na + " 条\n错题 " + nw + " 条\n笔记 " + nn + " 条");
+        render();
+      }catch(e){ alert("导入失败：文件不是有效的备份 JSON（" + e.message + "）"); }
+    };
+    rd.readAsText(f, "utf-8");
+    ev.target.value = "";
   };
   $("#reset").onclick = ()=>{ if(confirm("确定清空所有答题记录与错题？")){ state = blank(); save(); render(); } };
 }
